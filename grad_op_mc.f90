@@ -48,7 +48,7 @@ contains
 		call mpi_comm_rank(mpi_comm_world,rank,ierr)
 			
 			
-		file_name = 'step_0_output_rank'+rank+'.txt'
+		file_name = 'output_rank'+rank+'.txt'
 		
 		 	 
 		file_id = 2 * rank * rank + 10
@@ -62,7 +62,7 @@ contains
 		do i=1,no_sample
 			call spin_end%read(file_id)
 		enddo
-
+		close(file_id)
 		r=out_and_set_seed()
 		do i=1,rank*no_sample*3
 			r=randomnumber()
