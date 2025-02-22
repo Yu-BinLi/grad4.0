@@ -21,7 +21,7 @@ program main
 	!r=out_and_set_seed()
 	 
 	!call compute_energy()
-	call gradient_opti()
+	call gradient_opti_read()
 	!call SR()
 	!call generating_func()
 end program

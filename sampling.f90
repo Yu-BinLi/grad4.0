@@ -15,7 +15,7 @@ module sampling
 	!thermalization steps of the 1st step of grad
 	integer, parameter :: n_thermalize2 = n * n * 5
 	!thermalization steps after the 1st step of grad
-	integer,parameter :: n_ind = 10
+	integer,parameter :: n_ind = 300
     
 	integer,parameter :: nt_grad=n_ind*n*n
     integer,parameter :: nt=n_ind*n*n

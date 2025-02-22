@@ -85,10 +85,10 @@ contains
 			
 			call spin%s%read(file_id)
 			call spin_init_tensor(spin)
-			i0=0
-			do while(.not.(err<0))
+			 
+			do i = 1, no_sample
 				 
-				i0=i0+1
+				
 				call Heis_energy(spin)
 				
 				e1(i0)=spin%spin_energy

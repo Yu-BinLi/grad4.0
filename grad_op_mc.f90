@@ -9,14 +9,238 @@ module grad_op_mc
 	use energy_compute
 	implicit none
 	 
-	integer,parameter :: step=2
+	integer,parameter :: step=10
 	type(Tensor) :: spin_end  !the last sample of each step of grad, as the	thermalize of next step
-	
+	double precision :: step_length_grad = 0.002d0
 contains
 	
-!	subroutine gradient_opti_read()
-!		implicit none
-!	end subroutine
+	subroutine gradient_opti_read()
+		implicit none
+		character(len=30) :: file_name
+		integer :: file_id 
+		integer :: i,j,k,i0,i1,i2,i3,i4,l
+		double precision :: d1,r,t1
+		integer :: sgn
+		integer :: nd	
+		double precision :: E,w1,e1t,w1t,variance
+		integer :: dims(5)
+		type(eg_site) :: en_t(n,n),en_t1(n,n)
+		type(Tensor) :: gradient(n,n), delta(n,n), cor_delta_en(n,n)
+		type(Tensor) :: delta_t(n,n),cor_t(n,n)
+		double precision,allocatable :: E_sample(:)
+		type(spinconfig),allocatable :: spin_sample(:)
+		double precision,allocatable :: e1(:), E0(:) 
+		integer :: no_spin            ! No. spins in each file
+		integer :: no_sample          ! No. samples if do Monte Carlo
+		integer :: summ
+		integer :: numproc,ierr,rank,err
+		type(spinconfig) :: spin_st
+		type(Tensor) :: s_temp
+			
+			
+		!if(Tin_stat==0) then 
+		!    call Tin_init() 
+		!endif
+		
+		
+		call mpi_init(ierr) 
+		call mpi_comm_size(MPI_comm_world,numproc,ierr)
+		call mpi_comm_rank(mpi_comm_world,rank,ierr)
+			
+			
+		file_name = 'step_0_output_rank'+rank+'.txt'
+		
+		 	 
+		file_id = 2 * rank * rank + 10
+		open(file_id, file = file_name)
+		!read(file_id, *) no_sample		 
+		no_sample = 70
+		
+
+
+
+		do i=1,no_sample
+			call spin_end%read(file_id)
+		enddo
+
+		r=out_and_set_seed()
+		do i=1,rank*no_sample*3
+			r=randomnumber()
+		enddo
+		
+		call mpi_barrier(mpi_comm_world,ierr) 
+			
+		call set_output_cpu_info(0,numproc,ierr)
+			
+		nd = n_ind * numproc
+			
+		do i=1,step
+			
+
+		
+			if(i<=15) then 
+				d1 = step_length_grad 
+			else 
+				d1 = max(step_length_grad * (0.93**(i-15)), 0.0001)
+			endif
+
+			
+				
+			allocate(E_sample(nd))
+			allocate(e1(n_ind))
+			e1=0.0d0
+
+			call sampling_grad_sz0(step=i,rank=rank,e1=e1,delta=delta,cor_delta_en=cor_delta_en,en_t=en_t, &
+			&spin_in = spin_end)
+			
+
+				
+			call mpi_barrier(mpi_comm_world,ierr)
+			call MPI_gather(e1,n_ind,MPI_DOUBLE,E_sample,n_ind,MPI_DOUBLE,0,mpi_comm_world,ierr)
+				
+
+			
+				
+				
+			do k=1,n
+				do l=1,n
+					
+					call MPI_Sum_Tensor(cor_delta_en(l, k),cor_t(l, k),ierr,mpi_comm_world)
+					call MPI_Sum_Tensor(delta(l, k),delta_t(l, k),ierr,mpi_comm_world)
+						
+						
+					call MPI_sum_eg(en_t(l, k),en_t1(l, k),ierr)
+					
+					
+					en_t1(l, k)%egx=en_t1(l, k)%egx/nd
+					en_t1(l, k)%egy=en_t1(l, k)%egy/nd
+					en_t1(l, k)%egz=en_t1(l, k)%egz/nd
+					en_t1(l, k)%egw=en_t1(l, k)%egw/nd
+						
+				enddo
+			enddo
+
+			
+			if(rank == 0) then
+				!mission in rank 0: calculate the energy gradient, update and ou put the tensors
+			
+				E=sum(E_sample)/(nd)
+				
+				!calculate the variance of energy
+				variance=0.0d0
+				do k=1,n_ind*numproc
+					variance=variance+(E_sample(k)-E)**2.0d0
+				enddo
+				variance=dsqrt(variance/(nd*(nd-1)))
+				
+				
+				do k=1,n
+					do l=1,n
+						gradient(l, k)=(cor_t(l, k)/nd-(delta_t(l, k)/nd)*E)*2
+						
+					enddo
+				enddo
+					
+					
+					
+				open(3,file='gradE.txt',access='append')
+				write(3,*) i,E
+				close(3)
+					
+				open(44,file='var.txt',access='append')
+				write(44,*) i,variance
+				close(44)
+					
+					
+				!out bond energy 
+				open(444,file='bond_energy.txt',access='append')
+				do k=1,n
+					do l=1,n
+						write(444,*) 1,en_t1(k,l)%egx
+						write(444,*) 2,en_t1(k,l)%egy
+						write(444,*) 3,en_t1(k,l)%egz
+						write(444,*) 4,en_t1(k,l)%egw
+					enddo
+				enddo
+				close(444)
+				!!!!!!
+					
+					
+				open(1,file='tensor'+i+'.dat')
+				open(2,file='gradient.dat')
+				do k=1,n
+					do j=1,n
+						do i0=1,2
+							do i1=1,D
+								do i2=1,D
+									do i3=1,D
+										do i4=1,D
+												
+											r=randomnumber()
+												
+											if(gradient(j,k)%di([i0,i1,i2,i3,i4])>0.0d0) then
+												sgn=1
+											else if(gradient(j,k)%di([i0,i1,i2,i3,i4])<0.0d0) then
+												sgn=-1
+											else
+												sgn=0
+											endif
+											
+											t1=Tin(j,k)%di([i0,i1,i2,i3,i4])-d1*r*sgn
+											
+											call Tin(j,k)%setValue([i0,i1,i2,i3,i4],t1)
+											
+										enddo
+									enddo
+								enddo
+							enddo
+						enddo
+						call Tin(j, k)%write(1)
+						call gradient(j, k)%write(2)
+						call gradient(j, k)%deallocate()
+					enddo
+				enddo
+					
+				close(1)
+				close(2)
+					
+					
+				!end of the update of the tensor in rank 0
+			endif
+				
+				
+			call mpi_barrier(mpi_comm_world,ierr)
+				
+				
+				
+			do k = 1, n
+				do j = 1, n
+					call mpi_bcast_tensor(Tin(j, k), 0, ierr, mpi_comm_world)
+				enddo
+			enddo
+				
+				
+				
+			do k = 1, n
+				do j = 1, n
+					call delta(j, k)%deallocate()
+					call cor_delta_en(j, k)%deallocate()
+				enddo
+			enddo
+				
+				
+			if(allocated(e1)) then
+				deallocate(e1)
+			endif
+			deallocate(E_sample)
+				
+			call mpi_barrier(mpi_comm_world,ierr)
+		enddo
+		call mpi_finalize(ierr)
+
+			
+
+	end subroutine
 
 
 	subroutine gradient_opti()
@@ -72,9 +296,9 @@ contains
 			 
 			 
 			if(i<=15) then 
-				d1=0.002
+				d1 = step_length_grad
 			else 
-				d1=max(0.002*(0.93**(i-15)),0.0001)
+				d1 = max(step_length_grad*(0.93**(i-15)),0.0001)
 			endif
 				
 			 
@@ -322,7 +546,8 @@ contains
 		 
 		file_id=2*rank*rank
 		open(file_id,file='step_'+step+'_output_rank'+rank+'.txt')
-
+		 
+		write(file_id, *) n_ind
 		
 		 
 

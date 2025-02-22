@@ -5,10 +5,10 @@ module datas
     !use usefull_function
     implicit none
      
-   integer,parameter :: Dc=20
+   integer,parameter :: Dc=16
     
-   integer,parameter :: l=4
-   integer,parameter :: base=3
+   integer,parameter :: l=2
+   integer,parameter :: base=2
    integer,parameter :: n=2**(l-1)*base
     
    integer,parameter :: D = 8
