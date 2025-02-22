@@ -17,7 +17,7 @@ contains
 	subroutine gradient_opti_read()
 		implicit none
 		character(len=30) :: file_name
-		integer :: file_id 
+		integer :: file_id0
 		integer :: i,j,k,i0,i1,i2,i3,i4,l
 		double precision :: d1,r,t1
 		integer :: sgn
@@ -30,8 +30,7 @@ contains
 		double precision,allocatable :: E_sample(:)
 		type(spinconfig),allocatable :: spin_sample(:)
 		double precision,allocatable :: e1(:), E0(:) 
-		integer :: no_spin            ! No. spins in each file
-		integer :: no_sample          ! No. samples if do Monte Carlo
+		integer :: no_sample          ! No. samples read from each file
 		integer :: summ
 		integer :: numproc,ierr,rank,err
 		type(spinconfig) :: spin_st
@@ -51,20 +50,20 @@ contains
 		file_name = 'output_rank'+rank+'.txt'
 		
 		 	 
-		file_id = 2 * rank * rank + 10
-		open(file_id, file = file_name)
-		!read(file_id, *) no_sample		 
+		file_id0 = 2 * rank * rank + 10
+		open(file_id0, file = file_name)
+		!read(file_id0, *) no_sample		 
 		no_sample = 70
 		
 
 
 
 		do i=1,no_sample
-			call spin_end%read(file_id)
+			call spin_end%read(file_id0)
 		enddo
-		close(file_id)
+		close(file_id0)
 		r=out_and_set_seed()
-		do i=1,rank*no_sample*3
+		do i=1,rank*n_ind*3
 			r=randomnumber()
 		enddo
 		
@@ -545,7 +544,7 @@ contains
 		
 		 
 		file_id=2*rank*rank
-		open(file_id,file='step_'+step+'_output_rank'+rank+'.txt')
+		open(file_id, file='step_'+step+'_output_rank'+rank+'.txt')
 		 
 		write(file_id, *) n_ind
 		
