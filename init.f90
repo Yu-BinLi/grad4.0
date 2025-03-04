@@ -7,7 +7,9 @@ module init
     implicit none
      
 contains
-	
+    
+
+
 	subroutine Tin_init_read_uni()
 		implicit none
 		integer :: i,j
@@ -77,7 +79,47 @@ contains
 		 
 		Tin_stat=1
 	end subroutine
-	 
+	
+    subroutine Tin_init_extend()
+        implicit none
+		integer :: i,j
+		character(len=50):: filename
+        integer, parameter :: n_in = n / 2
+        integer :: n_block
+        type(Tensor) :: Tin_read(n_in, n_in)
+		filename='tps8x8.dat'
+		 
+		open(1,file=filename) 
+		 
+		do j=1,n_in
+			do i=1,n_in
+				 
+				 
+				call Tin_read(i,j)%read(1)
+				call Tin_read(i,j)%permute([Tin_read(i,j)%getName('phy'),Tin_read(i,j)%getName('l'),Tin_read(i,j)%getName('r'),&
+                &Tin_read(i,j)%getName('u'), Tin_read(i,j)%getName('d')])
+				 
+			
+			enddo   
+		enddo
+		 
+		
+		close(1)
+         
+        n_block = n / n_in
+         
+        do j=1,n_block
+            do i=1,n_block
+                Tin(((i - 1) * n_in + 1) : (i * n_in), ((j - 1) * n_in + 1) : (j * n_in)) = Tin_read
+            enddo
+        enddo
+        do j=1,n
+            do i=1,n
+                call Tin(i,j)%setName('T'+i+'_'+j)
+            enddo
+        enddo
+		Tin_stat=1
+    end subroutine
 	 
     subroutine Tin_init_uni()
         implicit none

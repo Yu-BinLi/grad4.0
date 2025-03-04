@@ -16,12 +16,13 @@ program main
 	implicit none
 	double precision :: r
 	integer :: i
-	call Tin_init()
+	call Tin_init_extend()
 	
 	!r=out_and_set_seed()
 	 
-	!call compute_energy()
-	call gradient_opti_read()
+	call compute_energy()
+	!call gradient_opti_read()
+	!call gradient_opti()
 	!call SR()
 	!call generating_func()
 end program
