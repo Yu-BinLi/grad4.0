@@ -1,0 +1,8 @@
+*.o 
+*.mod
+*.dat
+*.txt
+L8/
+L4/
+L16/
+.vscode/
