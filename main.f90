@@ -20,7 +20,8 @@ program main
 	
 	!r=out_and_set_seed()
 	 
-	call compute_energy()
+	call compute_energy_read_init()
+	!call compute_energy()
 	!call gradient_opti_read()
 	!call gradient_opti()
 	!call SR()

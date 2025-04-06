@@ -8,16 +8,143 @@ module energy_compute
 	use init
 	use sampling
 	implicit none
-     
 contains
-
-    subroutine compute_energy_read(init_flag)
+	
+	subroutine compute_energy_read_init()
+		!use the last sample as initial sample to get a new MC sequence.
 		implicit none
-		character(len=20),allocatable:: file_name(:)
+		character(len=30):: file_name
+		integer :: file_id 
+		integer :: i,j,k,i0,i1,i2,i3,i4,l
+		double precision :: d1,r,t1
+		integer :: sgn
+		integer :: nd	
+		double precision :: E,w1,e1t,w1t,variance
+		integer :: dims(5)
+		type(eg_site) :: en_t(n,n),en_t1(n,n)
+		double precision,allocatable :: E_sample(:)
+		type(spinconfig):: spin
+		double precision,allocatable :: e1(:), E0(:) 
+		integer :: no_sample_read_en          ! No. samples in each file
+		integer :: summ
+		integer :: numproc,ierr,rank,err
+		type(spinconfig) :: spin_st
+		type(Tensor) :: s_temp
+		
+		
+		!if(Tin_stat==0) then 
+		!    call Tin_init() 
+		!endif
+		
+		
+		call mpi_init(ierr) 
+		call mpi_comm_size(MPI_comm_world,numproc,ierr)
+		call mpi_comm_rank(mpi_comm_world,rank,ierr)
+		
+		
+		file_name='output_rank'+rank+'.txt' 
+		
+		
+		
+		file_id = 2 * rank * rank + 10
+		open(file_id,file=file_name)
+		read(file_id,*) no_sample_read_en
+		
+	
+		!use the samples read from the files as initial
+		
+		
+		do i=1,no_sample_read_en
+			call spin%s%read(file_id)
+		enddo
+		
+		r=out_and_set_seed()
+		do i = 1, rank * n_ind * 3
+			r=randomnumber()
+		enddo
+		
+		nd = n_ind * numproc
+		allocate(e1(n_ind))
+		allocate(E_sample(nd))
+		
+		
+		call mpi_barrier(mpi_comm_world,ierr) 
+		
+		call sampling_energy_sz0(rank,e1,en_t,spin)
+		
+		call mpi_barrier(mpi_comm_world,ierr)
+		call MPI_GATHER(e1,n_ind,MPI_DOUBLE,E_sample,n_ind,MPI_DOUBLE,0,mpi_comm_world,ierr)		 
+		
 		 
-		character(len=5),optional :: init_flag       
-		!init_flag not input (or not 'read'): calculate all the samples in the file; 
-		!init_flag='read' :use the last sample as initial sample to get a new MC sequence.
+		do k=1,n
+			do l=1,n
+				 
+				 
+				call MPI_sum_eg(en_t(k,l),en_t1(k,l),ierr)
+				
+				
+				en_t1(k,l)%egx=en_t1(k,l)%egx/nd
+				en_t1(k,l)%egy=en_t1(k,l)%egy/nd
+				en_t1(k,l)%egz=en_t1(k,l)%egz/nd
+				en_t1(k,l)%egw=en_t1(k,l)%egw/nd
+				 
+			enddo
+		enddo
+		
+		E=sum(E_sample)/nd
+		 
+		 !calculate the variance of energy
+		variance=0.0d0
+		do k=1,nd
+			variance=variance+(E_sample(k)-E)**2.0d0
+		enddo
+		variance=dsqrt(variance/(nd*(nd-1)))
+			 
+        
+		
+		if(rank==0) then
+			open(3,file='Energy_out.txt',access='append')
+			write(3,*) E
+			close(3)
+			 
+			 
+			open(44,file='var.txt',access='append')
+			write(44,*) variance
+			close(44)
+			 
+			 
+			!out bond energy 
+			open(444,file='bond_energy.txt',access='append')
+			do k=1,n
+				do l=1,n
+					write(444,*) 'x:',en_t1(k,l)%egx
+					write(444,*) 'y:',en_t1(k,l)%egy
+					write(444,*) 'z:',en_t1(k,l)%egz
+					write(444,*) 'w:',en_t1(k,l)%egw
+				enddo
+			enddo
+			close(444)
+			!!!!!!
+			 
+			 
+
+		endif
+		
+		deallocate(E_sample)
+		if(allocated(e1)) then
+			deallocate(e1)
+		endif
+		
+		
+		call mpi_barrier(mpi_comm_world,ierr)
+
+		call mpi_finalize(ierr)
+		
+	end subroutine
+
+    subroutine compute_energy_read()
+		implicit none
+		character(len=30):: file_name
 		integer :: file_id 
 		integer :: i,j,k,i0,i1,i2,i3,i4,l
 		double precision :: d1,r,t1
@@ -27,10 +154,9 @@ contains
         integer :: dims(5)
 		type(eg_site) :: en_t(n,n),en_t1(n,n)
 		double precision,allocatable :: E_sample(:)
-		type(spinconfig),allocatable :: spin_sample(:),spin
+		type(spinconfig) :: spin
 		double precision,allocatable :: e1(:), E0(:) 
-		integer :: no_spin            ! No. spins in each file
-		integer :: no_sample          ! No. samples if do Monte Carlo
+		integer :: no_sample_read_en          ! No. samples in each file
         integer :: summ
 		integer :: numproc,ierr,rank,err
         type(spinconfig) :: spin_st
@@ -47,122 +173,106 @@ contains
 		call mpi_comm_rank(mpi_comm_world,rank,ierr)
 		 
 		 
-		no_spin=1000
-		allocate(e1(no_spin))
-		allocate(E_sample(no_spin*numproc))
-		nd=no_spin*numproc
+		file_name='output_rank'+rank+'.txt' 
 		 
-		allocate(file_name(numproc))
-		do i=1,numproc
-			file_name(i)='step_1_output_rank'+rank+'.txt'
-		enddo
+		 
 		
-		file_id=2*rank*rank
-		open(file_id,file=file_name(rank))
-		read(file_id,*) no_sample		 
+		file_id = 2 * rank * rank + 10
+		open(file_id, file = file_name)
+		read(file_id,*) no_sample_read_en
 		 
-        if(present(init_flag).and.(init_flag=='read'))then
-			!use the samples read from the files as initial
-			 
-			 
-			 
-			do i=1,no_sample
-				call spin%s%read(file_id)
-			enddo
-			 
-			r=out_and_set_seed()
-			do i=1,rank*no_sample*3
-				r=randomnumber()
-			enddo
-		 
-			call mpi_barrier(mpi_comm_world,ierr) 
-			 
-			call sampling_energy_sz0(rank,e1,en_t,spin)
-			 
-			 
-		else
-			!calculate all the energies from the files
+		
+		!calculate all the energies from the files
+		allocate(e1(no_sample_read_en))
+		
+		nd = no_sample_read_en * numproc
+		allocate(E_sample(nd))
+
+
+		
+		do i = 1, no_sample_read_en
 			
-			call spin%s%read(file_id)
-			call spin_init_tensor(spin)
+			call s_temp%read(file_id)
 			 
-			do i = 1, no_sample
-				 
+			if(i == 1) then
+				spin%s = s_temp
+				spin%spin_stat = 1
+				call spin_init_tensor(spin)
+			else
+				call spin_flip_to_target(spin,s_temp)
+			endif
 				
-				call Heis_energy(spin)
-				
-				e1(i0)=spin%spin_energy
-				
-                
-           		do k=1,n
-                	do l=1,n
-                     
-			        	en_t(k,l)%egx=en_t(k,l)%egx+spin%spin_eg(k,l)%egx 
-				        en_t(k,l)%egy=en_t(k,l)%egy+spin%spin_eg(k,l)%egy 
-        				en_t(k,l)%egz=en_t(k,l)%egz+spin%spin_eg(k,l)%egz 
-	        			en_t(k,l)%egw=en_t(k,l)%egw+spin%spin_eg(k,l)%egw 
-                        
-	                enddo
-    	        enddo
-				 
-                
-				call s_temp%read(file_id)
-                call spin_flip_to_target(spin,s_temp)
-				
-			enddo
-			 
-			 
+			call Heis_energy(spin)
+			
+			e1(i)=spin%spin_energy
+			
+			
 			do k=1,n
 				do l=1,n
-					 
-					call MPI_sum_eg(en_t(k,l),en_t1(k,l),ierr)
 					
-					en_t1(k,l)%egx=en_t1(k,l)%egx/nd
-					en_t1(k,l)%egy=en_t1(k,l)%egy/nd
-					en_t1(k,l)%egz=en_t1(k,l)%egz/nd
-					en_t1(k,l)%egw=en_t1(k,l)%egw/nd
-					 
+					en_t(k,l)%egx=en_t(k,l)%egx+spin%spin_eg(k,l)%egx 
+					en_t(k,l)%egy=en_t(k,l)%egy+spin%spin_eg(k,l)%egy 
+					en_t(k,l)%egz=en_t(k,l)%egz+spin%spin_eg(k,l)%egz 
+					en_t(k,l)%egw=en_t(k,l)%egw+spin%spin_eg(k,l)%egw 
+					
 				enddo
 			enddo
-			 
-			call MPI_GATHER(e1,no_spin,MPI_DOUBLE,E_sample,no_spin,MPI_DOUBLE,0,mpi_comm_world,ierr)
-			 
+				
+			!call spin_destory(spin)
 			
-			E=sum(E_sample)/nd
-		 
-			 
-			!calculate the variance of energy
-			variance=0.0d0
-			do k=1,nd
-				variance=variance+(E_sample(k)-E)**2.0d0
+		enddo
+			
+			
+		do k=1,n
+			do l=1,n
+					
+				call MPI_sum_eg(en_t(k,l),en_t1(k,l),ierr)
+				
+				en_t1(k,l)%egx=en_t1(k,l)%egx/nd
+				en_t1(k,l)%egy=en_t1(k,l)%egy/nd
+				en_t1(k,l)%egz=en_t1(k,l)%egz/nd
+				en_t1(k,l)%egw=en_t1(k,l)%egw/nd
+					
 			enddo
-			variance=dsqrt(variance/(nd*(nd-1)))
-			 
-		
-			if(rank==0) then
-				open(3,file='Energy_out.txt',access='append')
-				write(3,*) E
-				close(3)
-			 	 
-				open(44,file='var.txt',access='append')
-				write(44,*) variance
-				close(44)
-			 
-				!out bond energy 
-				open(444,file='bond_energy.txt',access='append')
-				do k=1,n
-					do l=1,n
-						write(444,*) 'x:',en_t1(k,l)%egx
-						write(444,*) 'y:',en_t1(k,l)%egy
-						write(444,*) 'z:',en_t1(k,l)%egz
-						write(444,*) 'w:',en_t1(k,l)%egw
-					enddo
-				enddo
-				close(444)
-			 
-			endif
+		enddo
+			
+		call MPI_GATHER(e1,no_sample_read_en,MPI_DOUBLE,E_sample,no_sample_read_en,MPI_DOUBLE,0,mpi_comm_world,ierr)
 		 
+		E=sum(E_sample)/nd
+		
+			
+		!calculate the variance of energy
+		variance=0.0d0
+		do k=1,nd
+			variance=variance+(E_sample(k)-E)**2.0d0
+		enddo
+		variance=dsqrt(variance/(nd*(nd-1)))
+			
+	
+		if(rank==0) then
+			open(3,file='Energy_out.txt',access='append')
+			write(3,*) E
+			close(3)
+				
+			open(44,file='var.txt',access='append')
+			write(44,*) variance
+			close(44)
+			
+			!out bond energy 
+			open(444,file='bond_energy.txt',access='append')
+			do k=1,n
+				do l=1,n
+					write(444,*) 'x:',en_t1(k,l)%egx
+					write(444,*) 'y:',en_t1(k,l)%egy
+					write(444,*) 'z:',en_t1(k,l)%egz
+					write(444,*) 'w:',en_t1(k,l)%egw
+				enddo
+			enddo
+			close(444)
+			
 		endif
+		
+		
 		
 	end subroutine
      
@@ -199,7 +309,7 @@ contains
 		enddo
 		!call set_seed(int(100*r))
 		 
-		allocate(E_sample(n_ind*numproc))
+		
 		 
 		call mpi_barrier(mpi_comm_world,ierr)
 		 
@@ -207,7 +317,7 @@ contains
 		 
 		 
 		nd=n_ind*numproc
-		
+		allocate(E_sample(nd))
 		allocate(e1(n_ind))
 		
 			 
@@ -218,9 +328,7 @@ contains
 			
 		call sampling_energy_sz0(rank,e1,en_t)
 		call mpi_barrier(mpi_comm_world,ierr)
-		call MPI_GATHER(e1,n_ind,MPI_DOUBLE,E_sample,n_ind,MPI_DOUBLE,0,mpi_comm_world,ierr)
-		!call MPI_ALLREDUCE(e1,e1t,1,MPI_DOUBLE,MPI_SUM,mpi_comm_world,ierr)
-		 
+		call MPI_GATHER(e1,n_ind,MPI_DOUBLE,E_sample,n_ind,MPI_DOUBLE,0,mpi_comm_world,ierr)		 
 		
 		 
 		do k=1,n
@@ -325,12 +433,11 @@ contains
 				en_t(i,j)%egz=0.0d0
 				en_t(i,j)%egw=0.0d0
 				 
-
 			enddo
 		enddo 
          
 		file_id=2*rank*rank
-		open(file_id,file='output_rank'+rank+'.txt')
+		open(file_id,file='en_output_rank'+rank+'.txt')
         write(file_id,*) n_ind
          
 		if(.not.(allocated(E0))) then
@@ -342,6 +449,7 @@ contains
 		!thermalize
 		if(present(spin_in)) then
 			spin=spin_in
+			spin%spin_stat = 1
 		else
 			call thermalize_sz0(spin)
 		endif

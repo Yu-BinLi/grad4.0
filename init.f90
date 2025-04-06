@@ -454,10 +454,10 @@ contains
     end subroutine
      
     subroutine spin_flip_to_target(spin,s1,TPSin)
-        !flip some spin in spin%s s.t. spin%s=spin1%s, and calculate the new weight
+        !flip some spin in spin%s s.t. spin%s=s1, and calculate the new weight
         implicit none
         type(spinconfig) :: spin
-        type(Tensor),intent(in) :: s1   !spin1 should be a spin configuration
+        type(Tensor),intent(in) :: s1   !s1 should be a spin configuration
         type(Tensor),optional :: TPSin(n,n)
         type(Tensor) :: TPS(n,n)        !TPS is Tin, or T_gen when calculating the generating function
         integer :: i1,j1,i0
@@ -472,7 +472,7 @@ contains
         else
             TPS=Tin
         endif
-        
+       
         if(.not.(allocated(spin%Tensor(1)%imp))) then
             allocate(spin%Tensor(1)%imp(n*n))
         endif
@@ -508,6 +508,19 @@ contains
 		do i1=1,2*l-1
 			call ist_imp(spin%Tensor(i1))
 		enddo
+		 
+		 
+		spin%spin_energy=0.0d0
+		spin%spin_energy_x=0.0d0	
+		spin%spin_energy_y=0.0d0
+		spin%spin_energy_x=0.0d0
+		spin%spin_energy_w=0.0d0
+		spin%spin_channel=1
+		if(allocated(spin%weight_gradient%Tt)) then
+			deallocate(spin%weight_gradient%Tt)
+			spin%weight_gradient%tn_stat=0
+		endif
+		 
     end subroutine
      
     subroutine spin_wf_with_imp(spin)

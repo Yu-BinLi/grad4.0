@@ -8,7 +8,7 @@ module datas
    integer,parameter :: Dc=12
     
    integer,parameter :: l=3
-   integer,parameter :: base=3
+   integer,parameter :: base=2
    integer,parameter :: n=2**(l-1)*base
     
    integer,parameter :: D = 8
