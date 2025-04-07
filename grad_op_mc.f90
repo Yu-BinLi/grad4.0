@@ -9,7 +9,7 @@ module grad_op_mc
 	use energy_compute
 	implicit none
 	 
-	integer,parameter :: step=10
+	integer,parameter :: step=1
 	type(Tensor) :: spin_end  !the last sample of each step of grad, as the	thermalize of next step
 	double precision :: step_length_grad = 0.002d0
 contains
@@ -52,8 +52,8 @@ contains
 		 	 
 		file_id0 = 2 * rank * rank + 10
 		open(file_id0, file = file_name)
-		!read(file_id0, *) no_sample		 
-		no_sample = 70
+		read(file_id0, *) no_sample		 
+		!no_sample = 70
 		
 
 
