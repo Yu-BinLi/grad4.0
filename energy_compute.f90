@@ -706,8 +706,8 @@ contains
 					 
 					enddo
 				enddo 
-				spin%Sz_r0(i)=spin%Sz_r0(i)/(n*n)
-				spin%Sz_rr(i)=spin%Sz_rr(i)/(n*n)
+				spin%Sz_r0(i) = ((spin%Sz_r0(i) * 3.0d0) / 4.0d0) / (n * n)
+				spin%Sz_rr(i) = ((spin%Sz_rr(i) * 3.0d0) / 4.0d0) / (n * n)
 			enddo
 			 
 			 
@@ -719,13 +719,13 @@ contains
 					x22=x2+1
 					if(x22>n) x22=1
 					 
-					spin%Ez=spin%Ez+spin%s%ii([x1,x2])*spin%s%ii([x1,x22])
-					spin%Ez=spin%Ez+spin%s%ii([x1,x2])*spin%s%ii([x11,x2])
-					spin%Ez=spin%Ez+spin%s%ii([x1,x2])*spin%s%ii([x11,x22])*j222
-					spin%Ez=spin%Ez+spin%s%ii([x11,x2])*spin%s%ii([x1,x22])*j222
+					spin%Ez=spin%Ez+dble(spin%s%ii([x1,x2])*spin%s%ii([x1,x22]))
+					spin%Ez=spin%Ez+dble(spin%s%ii([x1,x2])*spin%s%ii([x11,x2]))
+					spin%Ez=spin%Ez+dble(spin%s%ii([x1,x2])*spin%s%ii([x11,x22]))*j222
+					spin%Ez=spin%Ez+dble(spin%s%ii([x11,x2])*spin%s%ii([x1,x22]))*j222
 				enddo
 			enddo
-			spin%Ez=spin%Ez/(n*n)
+			spin%Ez = ((spin%Ez * 3.0d0) / 4.0d0) / (n * n) 
 		
 			
 		!endif
