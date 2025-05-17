@@ -74,13 +74,13 @@ contains
 			
 			call s_temp%read(file_id)
 			
-			if(i == 1) then
+			!if(i == 1) then
 				spin%s = s_temp
 				spin%spin_stat = 1
-				call spin_init_tensor(spin)
-			else
-				call spin_flip_to_target(spin,s_temp)
-			endif
+			!	call spin_init_tensor(spin)
+			!else
+			!	call spin_flip_to_target(spin,s_temp)
+			!endif
 				
 			call eigen_quant(spin)
 			
