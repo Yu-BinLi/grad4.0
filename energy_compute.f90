@@ -57,7 +57,8 @@ contains
 		do i=1,no_sample_read_en
 			call spin%s%read(file_id)
 		enddo
-		
+		close(file_id)
+		 
 		r=out_and_set_seed()
 		do i = 1, rank * n_ind * 3
 			r=randomnumber()
@@ -153,9 +154,8 @@ contains
 		double precision :: E,w1,e1t,w1t,variance
         integer :: dims(5)
 		type(eg_site) :: en_t(n,n),en_t1(n,n)
-		double precision,allocatable :: E_sample(:)
+		double precision,allocatable :: E_sample(:), e1(:)
 		type(spinconfig) :: spin
-		double precision,allocatable :: e1(:), E0(:) 
 		integer :: no_sample_read_en          ! No. samples in each file
         integer :: summ
 		integer :: numproc,ierr,rank,err
@@ -221,8 +221,9 @@ contains
 			!call spin_destory(spin)
 			
 		enddo
+		close(file_id)
 			
-			
+		 
 		do k=1,n
 			do l=1,n
 					
@@ -271,8 +272,8 @@ contains
 			close(444)
 			
 		endif
-		
-		
+		call mpi_barrier(mpi_comm_world,ierr)
+		call mpi_finalize(ierr)
 		
 	end subroutine
      

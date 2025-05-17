@@ -29,7 +29,7 @@ contains
 		type(Tensor) :: delta_t(n,n),cor_t(n,n)
 		double precision,allocatable :: E_sample(:)
 		type(spinconfig),allocatable :: spin_sample(:)
-		double precision,allocatable :: e1(:), E0(:) 
+		double precision,allocatable :: e1(:)
 		integer :: no_sample          ! No. samples read from each file
 		integer :: summ
 		integer :: numproc,ierr,rank,err
