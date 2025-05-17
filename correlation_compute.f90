@@ -366,7 +366,9 @@ contains
 		i1=ii
 		j1=jj
 		i2=i1+ri
+		if(i2 > n) i2 = i2 - n
 		j2=j1+rj  
+		if(j2 > n) j2 = j2 - n
  
 		CC=0.0d0
 		cor=2.0d0
