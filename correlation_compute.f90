@@ -54,8 +54,8 @@ contains
 		
 		file_id = 2 * rank * rank + 10
 		open(file_id, file = file_name)
-		read(file_id,*) no_sample_read_en
-		
+		!read(file_id,*) no_sample_read_en
+		no_sample_read_en = 10
 		
 		!calculate all the energies from the files
 		
@@ -104,7 +104,8 @@ contains
 		
 		if(rank==0) then
 			!calculate the variance 
-			variance = 0.0d0
+			variance_0r = 0.0d0
+			variance_rr = 0.0d0
 			do i = 1, n / 2
 				c0r(i) = sum(c0r_all_sample(:, i)) / nd
 				crr(i) = sum(crr_all_sample(:, i)) / nd
@@ -130,7 +131,7 @@ contains
 		call MPI_GATHER(ez1,no_sample_read_en,MPI_DOUBLE,Ez_sample,no_sample_read_en,MPI_DOUBLE,0,mpi_comm_world,ierr)
 		Ez0 = sum(Ez_sample) / nd
 		!calculate the variance of energy
-		variance=0.0d0
+		variance_E=0.0d0
 		do k=1,nd
 			variance_E=variance_E+(Ez_sample(k)-Ez0)**2.0d0
 		enddo
@@ -189,8 +190,8 @@ contains
 		
 		file_id = 2 * rank * rank + 10
 		open(file_id, file = file_name)
-		read(file_id,*) no_sample_read_en
-		
+		!read(file_id,*) no_sample_read_en
+		no_sample_read_en = 10
 		
 		!calculate all the energies from the files
 		
@@ -234,7 +235,8 @@ contains
 		
 		if(rank==0) then
 			!calculate the variance 
-			variance = 0.0d0
+			variance_0r = 0.0d0
+			variance_rr = 0.0d0
 			do i = 1, n / 2
 				c0r(i) = sum(c0r_all_sample(:, i)) / nd
 				crr(i) = sum(crr_all_sample(:, i)) / nd
