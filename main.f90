@@ -20,7 +20,8 @@ program main
 	call Tin_init()
 	!r=out_and_set_seed()
 	 
-	call compute_cor_zz_read()
+	call compute_correlation_read()
+	!call compute_cor_zz_read()
 	!call compute_energy_read_init()
 	!call compute_energy()
 	!call gradient_opti_read()
