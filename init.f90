@@ -80,6 +80,72 @@ contains
 		Tin_stat=1
 	end subroutine
 	
+     
+    
+	subroutine Tin_init_extend_bond()
+		implicit none
+		integer :: p, i, j, k, l, m, n
+		character(len=50):: filename
+        type(Tensor) :: T_temp
+        integer :: dims(5), dims_in(5)
+        character(len = 15) :: name(5)
+        double precision :: elem
+		filename='tps8x8.dat'
+		 
+        dims = D 
+        dims(1) = 2
+         
+		open(1,file=filename) 
+		 
+		do j=1,n
+			do i=1,n
+				 
+
+				 
+				call T_temp%read(1)
+                dims_in = T_temp%dim()
+                name = T_temp%outName()
+                 
+                call Tin(i,j)%allocate(dims,'real(kind=8)')
+                
+                do k = 1, D
+                    do l = 1, D 
+                        do m = 1, D 
+                            do n = 1, D 
+                                do p = 1, 2 
+                                     
+                                    if((n <= dims_in(2)) .and. (m <= dims_in(3)) .and. (l <= dims_in(4)) .and. &
+                                    &(k <= dims_in(5))) then
+                                        elem = T_temp%di([p, n, m, l, k])
+                                    else
+                                        elem = 0.0d0
+                                    endif
+                                     
+                                    call Tin(i, j)%setValue([p, n, m, l, k], elem)
+                                     
+                                enddo
+                            enddo
+                        enddo
+                    enddo
+                enddo     
+                     
+                do k = 1, 5
+                    call Tin(i, j)%setName(k, name(k))
+                enddo
+				call Tin(i,j)%permute([Tin(i,j)%getName('phy'),Tin(i,j)%getName('l'),Tin(i,j)%getName('r'),Tin(i,j)%getName('u'),&
+				&Tin(i,j)%getName('d')])
+				 
+				
+			enddo
+		enddo
+		 
+		
+		close(1)
+		 
+		Tin_stat=1
+	end subroutine
+     
+     
     subroutine Tin_init_extend()
         implicit none
 		integer :: i,j
