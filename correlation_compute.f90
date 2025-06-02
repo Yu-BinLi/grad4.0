@@ -226,21 +226,21 @@ contains
 			 
 			if(dir_flag == 'r0') then
 
-				call correlations_r0(spin)
+				call correlation_r0(spin)
 				cr0_1(i, :) = spin%S_r0(2 : (n / 2))
 				write(8 * rank ** 3 + 1000000, *) spin%S_r0(2: (n / 2))
 
 			elseif(dir_flag == 'rr') then
 
-				call correlations_rr(spin)
+				call correlation_rr(spin)
 				crr_1(i, :) = spin%S_rr(2 : (n / 2))
 				write(8 * rank ** 3 + 1000000, *) spin%S_rr(2: (n / 2))
 
 			elseif(dir_flag == 'all') then
 
-				call correlations_r0(spin)
+				call correlation_r0(spin)
 				cr0_1(i, :) = spin%S_r0(2 : (n / 2))
-				call correlations_rr(spin)
+				call correlation_rr(spin)
 				crr_1(i, :) = spin%S_rr(2 : (n / 2))
 				write(8 * rank ** 3 + 1000000, *) spin%S_r0(2: (n / 2))
 				write(8 * rank ** 3 + 1000000, *) spin%S_rr(2: (n / 2))
@@ -258,24 +258,24 @@ contains
 		if(dir_flag == 'r0') then
 			 
 			do i = 1, n / 2	- 1
-				call MPI_GATHER(cr0_1(:, i), no_sample_read_en, MPI_DOUBLE, cr0_all_sample(:, i), no_sample_read_en, MPI_DOUBLE, 0, &
-				&mpi_comm_world, ierr)
+				call MPI_GATHER(cr0_1(:, i), no_sample_read_en, MPI_DOUBLE, cr0_all_sample(:, i), no_sample_read_en, &
+				&MPI_DOUBLE, 0, mpi_comm_world, ierr)
 			enddo
 			 
 		elseif(dir_flag == 'rr') then
 			 
 			do i = 1, n / 2	- 1
-				call MPI_GATHER(crr_1(:, i), no_sample_read_en, MPI_DOUBLE, crr_all_sample(:, i), no_sample_read_en, MPI_DOUBLE, 0, &
-				&mpi_comm_world, ierr)
+				call MPI_GATHER(crr_1(:, i), no_sample_read_en, MPI_DOUBLE, crr_all_sample(:, i), no_sample_read_en, &
+				&MPI_DOUBLE, 0, mpi_comm_world, ierr)
 			enddo
 			 
 		elseif(dir_flag == 'all') then
 			
 			do i = 1, n / 2	- 1
-				call MPI_GATHER(cr0_1(:, i), no_sample_read_en, MPI_DOUBLE, cr0_all_sample(:, i), no_sample_read_en, MPI_DOUBLE, 0, &
-				&mpi_comm_world, ierr)
-				call MPI_GATHER(crr_1(:, i), no_sample_read_en, MPI_DOUBLE, crr_all_sample(:, i), no_sample_read_en, MPI_DOUBLE, 0, &
-				&mpi_comm_world, ierr)
+				call MPI_GATHER(cr0_1(:, i), no_sample_read_en, MPI_DOUBLE, cr0_all_sample(:, i), no_sample_read_en, &
+				&MPI_DOUBLE, 0, mpi_comm_world, ierr)
+				call MPI_GATHER(crr_1(:, i), no_sample_read_en, MPI_DOUBLE, crr_all_sample(:, i), no_sample_read_en, &
+				&MPI_DOUBLE, 0, mpi_comm_world, ierr)
 			enddo
 			
 		endif
@@ -297,7 +297,7 @@ contains
 					do k = 1, nd
 						variance_r0(i) = variance_r0(i) + (cr0_all_sample(k, i) - cr0(i)) ** 2.0d0
 					enddo
-					variancer_r0(i) = dsqrt(variance_r0(i) / (nd * (nd - 1)))
+					variance_r0(i) = dsqrt(variance_r0(i) / (nd * (nd - 1)))
 				enddo
 				
 				do i = 1, n / 2 - 1
@@ -312,7 +312,7 @@ contains
 				do i = 1, n / 2 - 1
 					crr(i) = sum(crr_all_sample(:, i)) / nd
 					do k = 1, nd
-						variance_rr(i) = variance_rr(i) + (c0r_all_sample(k, i) - crr(i)) ** 2.0d0
+						variance_rr(i) = variance_rr(i) + (crr_all_sample(k, i) - crr(i)) ** 2.0d0
 					enddo
 					variance_rr(i) = dsqrt(variance_rr(i) / (nd * (nd - 1)))
 				enddo
@@ -332,7 +332,7 @@ contains
 					crr(i) = sum(crr_all_sample(:, i)) / nd
 					do k = 1, nd
 						variance_r0(i) = variance_r0(i) + (cr0_all_sample(k, i) - cr0(i)) ** 2.0d0
-						variance_rr(i) = variance_rr(i) + (c0r_all_sample(k, i) - crr(i)) ** 2.0d0
+						variance_rr(i) = variance_rr(i) + (crr_all_sample(k, i) - crr(i)) ** 2.0d0
 					enddo
 					variance_r0(i) = dsqrt(variance_r0(i) / (nd * (nd - 1)))
 					variance_rr(i) = dsqrt(variance_rr(i) / (nd * (nd - 1)))
@@ -373,9 +373,9 @@ contains
 		integer :: no_sample_read_en          ! No. samples in each file
 		integer :: summ
 		integer :: numproc,ierr,rank,err
-		type(spinconfig) :: spin_st
+		type(spinconfig) :: spin_st, spin
 		type(Tensor) :: s_temp
-		
+		character(len = *) :: dir_flag
 		
 		!if(Tin_stat==0) then 
 		!    call Tin_init() 
@@ -596,7 +596,7 @@ contains
 		c_all_sample=0.0d0
 		 
 		 
-		call sampling_correlation_sz0(rank, c1, dir_flag)
+		call sampling_correlation_sz0(rank, c1, dir_flag = dir_flag)
 		call mpi_barrier(mpi_comm_world,ierr)
 		 
 		 
@@ -773,7 +773,7 @@ contains
 				call correlation_r0(spin)
 				call correlation_rr(spin)
 				c0(i0, 1: (n / 2 - 1)) = spin%S_r0(2: (n / 2))
-				c0(i0, (n / 2, n - 2)) = spin%S_rr(2: (n / 2)) 
+				c0(i0, (n / 2): (n - 2)) = spin%S_rr(2: (n / 2)) 
 				write(8 * rank ** 3 + 1000000, *) spin%S_r0(2: (n / 2))
 				write(8 * rank ** 3 + 1000000, *) spin%S_rr(2: (n / 2))
 				 

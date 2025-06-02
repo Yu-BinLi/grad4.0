@@ -17,14 +17,14 @@ program main
 	double precision :: r
 	integer :: i
 	!call Tin_init_extend()
-	call Tin_init()
+	call Tin_init_extend_bond()
 	!r=out_and_set_seed()
 	 
-	call compute_correlation_read()
+	!call compute_correlation_read()
 	!call compute_cor_zz_read()
 	!call compute_energy_read_init()
 	!call compute_energy()
-	!call gradient_opti_read()
+	call gradient_opti_read()
 	!call gradient_opti()
 	!call SR()
 	!call generating_func()
