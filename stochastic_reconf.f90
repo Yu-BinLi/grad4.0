@@ -134,7 +134,8 @@ contains
                     ctx%rhs=force_scale*ctx%rhs
                     t0=MPI_Wtime()
                     if(solver_mode=='sample') then
-                        call sr_sample_pcg(ctx,force_scale,direction,rtol,atol,maxiter,result)
+                        call sr_sample_pcg(ctx,force_scale,direction,rtol,atol,maxiter,result, &
+                            env_logical('PBC_SR_DISTRIBUTED',.false.))
                         if(fallback_maxiter>0.and.(result%status==SR_MAXITER.or.result%status==SR_BREAKDOWN)) then
                             if(rank==0) write(*,*) 'Retrying parameter-space PCG on the same samples. First solve:', &
                                 result%status,result%iterations,result%residual_norm

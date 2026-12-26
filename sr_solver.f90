@@ -350,12 +350,14 @@ contains
     ! For centered sample rows J and energies e, solve
     ! (J J^T/N + shift I)y = force_scale*e, and accumulate x = J^T y/N.
     ! The stopping certificate always uses the original parameter-space equation.
-    subroutine sr_sample_pcg(ctx,force_scale,x,rtol,atol,maxiter,result)
+    subroutine sr_sample_pcg(ctx,force_scale,x,rtol,atol,maxiter,result,distributed)
         type(sr_context), intent(inout) :: ctx
         real(dp), intent(in) :: force_scale,rtol,atol
         real(dp), intent(out) :: x(:)
         integer, intent(in) :: maxiter
         type(sr_result), intent(out) :: result
+        logical, optional, intent(in) :: distributed
+        integer :: enabled
         real(dp), allocatable :: diagonal(:),residual(:),direction(:),applied(:),preconditioned(:)
         real(dp) :: tolerance,rho,rho_new,curvature,alpha,initial_rho
         integer :: ierr,iteration,status,bad
@@ -380,6 +382,16 @@ contains
         endif
         result%status=SR_MAXITER
         if(maxiter==0) return
+        enabled=0
+        if(present(distributed)) enabled=merge(1,0,distributed)
+        ! One collective decision, even if an MPI launcher drops an env var.
+        call MPI_Allreduce(MPI_IN_PLACE,enabled,1,MPI_INTEGER,MPI_MIN,ctx%comm,ierr)
+        if(enabled==1.and.ctx%ntotal<int(huge(1),int64)) then
+            call shard_solve(ctx,force_scale,x,rtol,maxiter,tolerance,result)
+            if(result%status/=SR_INVALID) return
+            ! A temporary allocation failed collectively. Use the original layout.
+            result%status=SR_MAXITER
+        endif
         allocate(diagonal(ctx%nlocal),residual(ctx%nlocal),direction(ctx%nlocal), &
                  applied(ctx%nlocal),preconditioned(ctx%nlocal))
         call sample_diagonal(ctx,diagonal)
@@ -424,6 +436,244 @@ contains
                     exit
                 endif
                 result%residual_norm=norm2(ctx%rhs-ctx%residual_work)
+                if(result%residual_norm<=tolerance) then
+                    result%status=SR_SUCCESS
+                    return
+                endif
+            endif
+            direction=preconditioned+(rho_new/rho)*direction
+            rho=rho_new
+        enddo
+        x=0.0_dp
+    end subroutine
+
+    ! Sample-space PCG can store a column slice of J for ALL samples on each
+    ! rank.  The original row layout remains available for sr_apply, so every
+    ! candidate solution is checked against the original parameter equation.
+    ! Split only the virtual index, into equal-width tiles within each site.
+    subroutine shard_build(ctx,v,counts,offsets,diag,rhs,scale,status)
+        type(sr_context), intent(in) :: ctx
+        type(sr_context), intent(out) :: v
+        integer, allocatable, intent(out) :: counts(:),offsets(:)
+        real(dp), allocatable, intent(out) :: diag(:),rhs(:)
+        real(dp), intent(in) :: scale
+        integer, intent(out) :: status
+        integer :: me,nr,ierr,w,nt,ng,ntile,base,extra,nb,sub,dst,src,step
+        integer :: g,site,k,j,src_col,lo,ix,beg,rec,send_len,recv_len
+        integer :: st(MPI_STATUS_SIZE),rc,bad
+        integer, allocatable :: rows(:),start(:),back(:)
+        integer(int64) :: capacity
+        real(dp), allocatable :: tx(:),rx(:),part(:)
+        call MPI_Comm_rank(ctx%comm,me,ierr)
+        call MPI_Comm_size(ctx%comm,nr,ierr)
+        nb=ctx%nblock
+        ng=int(ctx%ntotal)
+        w=min(256,nb)
+        do while(w>1)
+            if(mod(nb,w)==0.and.(nb/w)*ctx%nsite>=nr) exit
+            w=w-1
+        enddo
+        sub=nb/w
+        nt=sub*ctx%nsite
+        base=nt/nr
+        extra=mod(nt,nr)
+        allocate(rows(0:nr-1),start(0:nr-1),counts(0:nr-1),offsets(0:nr-1))
+        call MPI_Allgather(ctx%nlocal,1,MPI_INTEGER,rows,1,MPI_INTEGER,ctx%comm,ierr)
+        start(0)=0
+        do j=0,nr-1
+            if(j>0) start(j)=start(j-1)+rows(j-1)
+            counts(j)=2*w*(base+merge(1,0,j<extra))
+            offsets(j)=2*w*(base*j+min(j,extra))
+        enddo
+        ntile=counts(me)/(2*w)
+        capacity=int(maxval(counts)/(2*w),int64)*(w+1)*maxval(rows)
+        status=SR_INVALID
+        if(capacity>huge(1).or.sum(rows)/=ng) return
+        v%nsite=ntile
+        v%nparam=counts(me)
+        v%nblock=w
+        v%nlocal=ng
+        v%ntotal=ctx%ntotal
+        v%comm=MPI_COMM_SELF
+        v%shift=ctx%shift
+        allocate(v%jac(w,ng,ntile),v%mean(v%nparam),v%sample_order(ng,ntile),v%up_count(ntile), &
+                 v%weights(ng),v%projected(ng+1), &
+                 tx(max(1_int64,capacity)),rx(max(1_int64,capacity)),part(ctx%nlocal), &
+                 diag(ng),rhs(ng),back(ntile),stat=rc)
+        bad=merge(SR_INVALID,SR_SUCCESS,rc/=0)
+        call MPI_Allreduce(bad,status,1,MPI_INTEGER,MPI_MAX,ctx%comm,ierr)
+        if(status/=SR_SUCCESS) return
+        call sample_diagonal(ctx,part)
+        call MPI_Allgatherv(part,ctx%nlocal,MPI_DOUBLE_PRECISION,diag,rows,start,MPI_DOUBLE_PRECISION,ctx%comm,ierr)
+        part=scale*(ctx%energy-ctx%energy_mean)
+        call MPI_Allgatherv(part,ctx%nlocal,MPI_DOUBLE_PRECISION,rhs,rows,start,MPI_DOUBLE_PRECISION,ctx%comm,ierr)
+        do j=1,ntile
+            g=offsets(me)/(2*w)+j-1
+            lo=2*nb*(g/sub)+mod(g,sub)*w+1
+            beg=2*w*(j-1)+1
+            v%mean(beg:beg+w-1)=ctx%mean(lo:lo+w-1)
+            v%mean(beg+w:beg+2*w-1)=ctx%mean(lo+nb:lo+nb+w-1)
+        enddo
+        v%up_count=0
+        back=ng+1
+        ! A bounded pair of messages instead of two more full Jacobians.
+        ! A signed, one-based sample number carries the occupied physical slice.
+        do step=0,nr-1
+            dst=modulo(me+step,nr)
+            src=modulo(me-step,nr)
+            send_len=0
+            do j=1,counts(dst)/(2*w)
+                g=offsets(dst)/(2*w)+j-1
+                site=g/sub+1
+                lo=mod(g,sub)*w+1
+                do k=1,ctx%nlocal
+                    ix=ctx%sample_order(k,site)
+                    tx(send_len+1)=real(merge(ix,-ix,k<=ctx%up_count(site)),dp)
+                    tx(send_len+2:send_len+w+1)=ctx%jac(lo:lo+w-1,k,site)
+                    send_len=send_len+w+1
+                enddo
+            enddo
+            recv_len=ntile*(w+1)*rows(src)
+            call MPI_Sendrecv(tx,send_len,MPI_DOUBLE_PRECISION,dst,7311,rx,recv_len,MPI_DOUBLE_PRECISION, &
+                              src,7311,ctx%comm,st,ierr)
+            rec=0
+            do j=1,ntile
+                do k=1,rows(src)
+                    src_col=int(rx(rec+1))
+                    if(src_col>0) then
+                        v%up_count(j)=v%up_count(j)+1
+                        ix=v%up_count(j)
+                    else
+                        back(j)=back(j)-1
+                        ix=back(j)
+                    endif
+                    v%sample_order(ix,j)=start(src)+abs(src_col)
+                    v%jac(:,ix,j)=rx(rec+2:rec+w+1)
+                    rec=rec+w+1
+                enddo
+            enddo
+        enddo
+    end subroutine
+
+    subroutine shard_collect(ctx,v,counts,offsets,local_x,x)
+        type(sr_context), intent(inout) :: ctx
+        type(sr_context), intent(in) :: v
+        integer, intent(in) :: counts(0:),offsets(0:)
+        real(dp), intent(in) :: local_x(:)
+        real(dp), intent(out) :: x(:)
+        integer :: w,nb,sub,g,first,lo,ierr
+        w=v%nblock
+        nb=ctx%nblock
+        sub=nb/w
+        call MPI_Allgatherv(local_x,v%nparam,MPI_DOUBLE_PRECISION,ctx%send,counts,offsets, &
+                            MPI_DOUBLE_PRECISION,ctx%comm,ierr)
+        do g=0,sub*ctx%nsite-1
+            first=g*2*w+1
+            lo=2*nb*(g/sub)+mod(g,sub)*w+1
+            x(lo:lo+w-1)=ctx%send(first:first+w-1)
+            x(lo+nb:lo+nb+w-1)=ctx%send(first+w:first+2*w-1)
+        enddo
+    end subroutine
+
+    ! Transpose and forward products share the same local column tile.
+    ! Apply the absent-spin mean only after both physical blocks are ready.
+    subroutine shard_multiply(v,direction,status)
+        type(sr_context),intent(inout) :: v
+        real(dp),intent(in) :: direction(:)
+        integer,intent(out) :: status
+        integer :: site,nb,first,last,physical,lo,width,edges(0:2),col,sample
+        real(dp) :: group_sum(2),absent(2)
+        nb=v%nblock
+        v%projected=0.0_dp
+        v%applied=0.0_dp
+        do site=1,v%nsite
+            edges=[0,v%up_count(site),v%nlocal]
+            do col=1,v%nlocal
+                v%weights(col)=direction(v%sample_order(col,site))
+            enddo
+            group_sum=[sum(v%weights(1:edges(1))),sum(v%weights(edges(1)+1:v%nlocal))]
+            do physical=1,2
+                first=nb*((physical-1)+2*(site-1))+1
+                last=first+nb-1
+                lo=edges(physical-1)+1
+                width=edges(physical)-lo+1
+                if(width>0) call dgemv('N',nb,width,1.0_dp,v%jac(:,lo:edges(physical),site),nb, &
+                    v%weights(lo:),1,0.0_dp,v%applied(first:),1)
+                v%applied(first:last)=(v%applied(first:last)-v%mean(first:last)*group_sum(3-physical))/real(v%ntotal,dp)
+                absent(physical)=dot_product(v%mean(first:last),v%applied(first:last))
+                if(width>0) call dgemv('T',nb,width,1.0_dp,v%jac(:,lo:edges(physical),site),nb, &
+                    v%applied(first:),1,0.0_dp,v%weights(lo:),1)
+            enddo
+            do physical=1,2
+                do col=edges(physical-1)+1,edges(physical)
+                    sample=v%sample_order(col,site)
+                    v%projected(sample)=v%projected(sample)+v%weights(col)-absent(3-physical)
+                enddo
+            enddo
+        enddo
+        status=merge(SR_SUCCESS,SR_NONFINITE,all(ieee_is_finite(v%applied)))
+    end subroutine
+
+    subroutine shard_solve(ctx,force_scale,x,rtol,maxiter,tolerance,result)
+        type(sr_context), intent(inout) :: ctx
+        real(dp), intent(in) :: force_scale,rtol,tolerance
+        integer, intent(in) :: maxiter
+        real(dp), intent(inout) :: x(:)
+        type(sr_result), intent(inout) :: result
+        type(sr_context) :: v
+        integer, allocatable :: counts(:),offsets(:)
+        real(dp), allocatable :: diagonal(:),residual(:),direction(:),applied(:),preconditioned(:),local_x(:)
+        real(dp) :: rho,initial_rho,alpha,rho_new,curvature
+        integer :: ng,status,iteration,ierr
+        call shard_build(ctx,v,counts,offsets,diagonal,residual,force_scale,status)
+        if(status/=SR_SUCCESS) then
+            result%status=status
+            return
+        endif
+        ng=v%nlocal
+        allocate(direction(ng),applied(ng+1),preconditioned(ng),local_x(v%nparam),v%applied(v%nparam))
+        local_x=0.0_dp
+        preconditioned=residual/diagonal
+        direction=preconditioned
+        ! Keep the recurrence identical across ranks, including mixed CPU models.
+        rho=dot_product(residual,preconditioned)
+        call MPI_Bcast(rho,1,MPI_DOUBLE_PRECISION,0,ctx%comm,ierr)
+        initial_rho=rho
+        do iteration=1,maxiter
+            if(.not.ieee_is_finite(rho).or.rho<=0.0_dp) then
+                result%status=SR_BREAKDOWN
+                exit
+            endif
+            call shard_multiply(v,direction,status)
+            v%projected(ng+1)=merge(0.0_dp,1.0_dp,status==SR_SUCCESS)
+            call MPI_Allreduce(v%projected,applied,ng+1,MPI_DOUBLE_PRECISION,MPI_SUM,ctx%comm,ierr)
+            if(applied(ng+1)/=0.0_dp.or..not.all(ieee_is_finite(applied(1:ng)))) then
+                result%status=SR_NONFINITE
+                exit
+            endif
+            applied(1:ng)=applied(1:ng)+ctx%shift*direction
+            curvature=dot_product(direction,applied(1:ng))
+            call MPI_Bcast(curvature,1,MPI_DOUBLE_PRECISION,0,ctx%comm,ierr)
+            if(.not.ieee_is_finite(curvature).or.curvature<=0.0_dp) then
+                result%status=SR_BREAKDOWN
+                exit
+            endif
+            alpha=rho/curvature
+            local_x=local_x+alpha*v%applied
+            residual=residual-alpha*applied(1:ng)
+            preconditioned=residual/diagonal
+            rho_new=dot_product(residual,preconditioned)
+            call MPI_Bcast(rho_new,1,MPI_DOUBLE_PRECISION,0,ctx%comm,ierr)
+            result%iterations=iteration
+            if(mod(iteration,20)==0.or.iteration==maxiter.or.rho_new<=rtol**2*initial_rho) then
+                call shard_collect(ctx,v,counts,offsets,local_x,x)
+                call sr_apply(ctx,x,ctx%residual_work,status)
+                if(status/=SR_SUCCESS) then
+                    result%status=status
+                    exit
+                endif
+                result%residual_norm=norm2(ctx%rhs-ctx%residual_work)
+                call MPI_Bcast(result%residual_norm,1,MPI_DOUBLE_PRECISION,0,ctx%comm,ierr)
                 if(result%residual_norm<=tolerance) then
                     result%status=SR_SUCCESS
                     return

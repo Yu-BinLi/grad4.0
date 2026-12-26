@@ -101,3 +101,9 @@ endif
 correlations: $(BUILD)/replay_correlations
 $(BUILD)/replay_correlations: $(OBJECTS) $(BUILD)/tools/replay_correlations.o
 	$(FC) $(LDFLAGS) -o $@ $^ $(LIBS)
+
+.PHONY: distributed-test distributed-benchmark
+distributed-test: $(BUILD)/test_sr_distributed $(BUILD)/replay_sr_samples
+distributed-benchmark: $(BUILD)/benchmark_distributed
+$(BUILD)/test_sr_distributed $(BUILD)/replay_sr_samples $(BUILD)/benchmark_distributed: $(BUILD)/%: $(BUILD)/sr_solver.o $(BUILD)/tests/%.o
+	$(FC) $(LDFLAGS) -o $@ $^ $(LIBS)
