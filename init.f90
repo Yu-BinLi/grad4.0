@@ -1,4 +1,5 @@
 module init
+    use run_config, only: env_string
     use datas
     use core
 	use impurity_op
@@ -7,9 +8,7 @@ module init
     implicit none
      
 contains
-    
-
-
+	
 	subroutine Tin_init_read_uni()
 		implicit none
 		integer :: i,j
@@ -53,8 +52,8 @@ contains
 	subroutine Tin_init()
 		implicit none
 		integer :: i,j
-		character(len=50):: filename
-		filename='tps8x8.dat'
+		character(:), allocatable :: filename
+		filename=env_string('PBC_INPUT', 'tps8x8.dat')
 		 
 		open(1,file=filename) 
 		 
@@ -79,113 +78,7 @@ contains
 		 
 		Tin_stat=1
 	end subroutine
-	
-     
-    
-	subroutine Tin_init_extend_bond()
-		implicit none
-		integer :: p, i, j, k, l, m, n
-		character(len=50):: filename
-        type(Tensor) :: T_temp
-        integer :: dims(5), dims_in(5)
-        character(len = 15) :: name(5)
-        double precision :: elem
-		filename='tps8x8.dat'
-		 
-        dims = D 
-        dims(1) = 2
-         
-		open(1,file=filename) 
-		 
-		do j=1,n
-			do i=1,n
-				 
-
-				 
-				call T_temp%read(1)
-                dims_in = T_temp%dim()
-                name = T_temp%outName()
-                 
-                call Tin(i,j)%allocate(dims,'real(kind=8)')
-                
-                do k = 1, D
-                    do l = 1, D 
-                        do m = 1, D 
-                            do n = 1, D 
-                                do p = 1, 2 
-                                     
-                                    if((n <= dims_in(2)) .and. (m <= dims_in(3)) .and. (l <= dims_in(4)) .and. &
-                                    &(k <= dims_in(5))) then
-                                        elem = T_temp%di([p, n, m, l, k])
-                                    else
-                                        elem = 0.0d0
-                                    endif
-                                     
-                                    call Tin(i, j)%setValue([p, n, m, l, k], elem)
-                                     
-                                enddo
-                            enddo
-                        enddo
-                    enddo
-                enddo     
-                     
-                do k = 1, 5
-                    call Tin(i, j)%setName(k, name(k))
-                enddo
-				call Tin(i,j)%permute([Tin(i,j)%getName('phy'),Tin(i,j)%getName('l'),Tin(i,j)%getName('r'),Tin(i,j)%getName('u'),&
-				&Tin(i,j)%getName('d')])
-				 
-				
-			enddo
-		enddo
-		 
-		
-		close(1)
-		 
-		Tin_stat=1
-	end subroutine
-     
-     
-    subroutine Tin_init_extend()
-        implicit none
-		integer :: i,j
-		character(len=50):: filename
-        integer, parameter :: n_in = n / 2
-        integer :: n_block
-        type(Tensor) :: Tin_read(n_in, n_in)
-		filename='tps8x8.dat'
-		 
-		open(1,file=filename) 
-		 
-		do j=1,n_in
-			do i=1,n_in
-				 
-				 
-				call Tin_read(i,j)%read(1)
-				call Tin_read(i,j)%permute([Tin_read(i,j)%getName('phy'),Tin_read(i,j)%getName('l'),Tin_read(i,j)%getName('r'),&
-                &Tin_read(i,j)%getName('u'), Tin_read(i,j)%getName('d')])
-				 
-			
-			enddo   
-		enddo
-		 
-		
-		close(1)
-         
-        n_block = n / n_in
-         
-        do j=1,n_block
-            do i=1,n_block
-                Tin(((i - 1) * n_in + 1) : (i * n_in), ((j - 1) * n_in + 1) : (j * n_in)) = Tin_read
-            enddo
-        enddo
-        do j=1,n
-            do i=1,n
-                call Tin(i,j)%setName('T'+i+'_'+j)
-            enddo
-        enddo
-		Tin_stat=1
-    end subroutine
+	 
 	 
     subroutine Tin_init_uni()
         implicit none
@@ -377,13 +270,6 @@ contains
 			 
         end do
        
-		if(allocated(spin1%Tensor(1)%imp)) then
-			deallocate(spin1%Tensor(1)%imp)
-		endif
-		 
-		allocate(spin1%Tensor(1)%imp(2))
-		spin1%Tensor(1)%num_imp=2 
-		 
 		if(present(ch)) then 
 	        if(ch=='x') then
 		        i2=i1
@@ -420,33 +306,74 @@ contains
                      
         spin1%spin_stat=1
                       
-		spin1%Tensor(1)%imp(1)%pos=[i1,j1]
-        if(spin1%s%ii([i1,j1])==1) then
-			spin1%Tensor(1)%imp(1)%nd%A=Tin(i1,j1)%subTensor('T'+i1+'_'+j1+'.phy',1)
-        else
-			spin1%Tensor(1)%imp(1)%nd%A=Tin(i1,j1)%subTensor('T'+i1+'_'+j1+'.phy',2)
-        endif
-		spin1%Tensor(1)%imp(1)%imp_stat=1
-		call init_bond(spin1%Tensor(1)%imp(1)%nd%BR,'T'+i1+'_'+j1,'l',D)
-		call init_bond(spin1%Tensor(1)%imp(1)%nd%BD,'T'+i1+'_'+j1,'u',D)
-		 
-		 
-		spin1%Tensor(1)%imp(2)%pos=[i2,j2]
-        if(spin1%s%ii([i2,j2])==1) then
-			spin1%Tensor(1)%imp(2)%nd%A=Tin(i2,j2)%subTensor('T'+i2+'_'+j2+'.phy',1)
-        else
-			spin1%Tensor(1)%imp(2)%nd%A=Tin(i2,j2)%subTensor('T'+i2+'_'+j2+'.phy',2)
-        endif
-		spin1%Tensor(1)%imp(2)%imp_stat=1
-		 
-		call init_bond(spin1%Tensor(1)%imp(2)%nd%BR,'T'+i2+'_'+j2,'l',D)
-		call init_bond(spin1%Tensor(1)%imp(2)%nd%BD,'T'+i2+'_'+j2,'u',D)
-		 
+        call set_pair_impurities(spin1%Tensor(1),i1,j1,spin1%s%ii([i1,j1]), &
+                                 i2,j2,spin1%s%ii([i2,j2]))
         call spin_wf_with_imp(spin1)
-		
     end subroutine
 
-     
+    subroutine start_trial_cache(cache,spin_bits,pool)
+        type(plaquette_pool), target, optional, intent(inout) :: pool
+        type(trial_cache), intent(out) :: cache
+        type(Tensor), intent(in) :: spin_bits
+        integer :: i,j
+        integer, parameter :: slots=4
+        if(present(pool)) then
+            if(.not.allocated(pool%cell)) allocate(pool%cell(n,n/2,0:15))
+            cache%shared=>pool
+        endif
+        allocate(cache%physical(n,n,2),cache%bits(n,n))
+        allocate(cache%plaquette(n,n/2,slots),cache%key(n,n/2,slots),cache%victim(n,n/2))
+        cache%key=-1
+        cache%victim=1
+        do j=1,n
+            do i=1,n
+                cache%bits(i,j)=merge(1,0,spin_bits%ii([i,j])==1)
+            enddo
+        enddo
+    end subroutine
+
+    subroutine set_pair_impurities(layer,i1,j1,bit1,i2,j2,bit2,cache)
+        type(trial_cache), optional, intent(inout) :: cache
+        type(tn), intent(inout) :: layer
+        integer, intent(in) :: i1,j1,bit1,i2,j2,bit2
+        integer :: k,i,j,bits(2),positions(2,2),physical
+        positions(:,1)=[i1,j1]
+        positions(:,2)=[i2,j2]
+        bits=[bit1,bit2]
+        if(allocated(layer%imp)) deallocate(layer%imp)
+        allocate(layer%imp(2))
+        layer%num_imp=2
+        do k=1,2
+            i=positions(1,k)
+            j=positions(2,k)
+            layer%imp(k)%pos=positions(:,k)
+            layer%imp(k)%imp_stat=1
+            physical=merge(1,2,bits(k)==1)
+            if(present(cache)) then
+                if(allocated(cache%coarse)) then
+                    cache%flipped_site(k)=i+(j-1)*n
+                    layer%imp(k)%flip_mask=ibset(0,k-1)
+                endif
+                cache%bits(i,j)=merge(1,0,bits(k)==1)
+                if(cache%physical(i,j,physical)%node_stat/=0) then
+                    layer%imp(k)%nd=cache%physical(i,j,physical)
+                    cycle
+                endif
+            endif
+            layer%imp(k)%nd%A=Tin(i,j)%subTensor('T'+i+'_'+j+'.phy',physical)
+            call init_bond(layer%imp(k)%nd%BR,'T'+i+'_'+j,'l',D)
+            call init_bond(layer%imp(k)%nd%BD,'T'+i+'_'+j,'u',D)
+            if(present(cache)) then
+                if(mod(i+j,2)==0) then
+                    call svdA(layer%imp(k)%nd)
+                else
+                    call svdB(layer%imp(k)%nd)
+                endif
+                cache%physical(i,j,physical)=layer%imp(k)%nd
+            endif
+        enddo
+    end subroutine
+
     subroutine spin_flip_one(spin,spin1,i1,j1)
 	    !flip a pair, using operations on the impurities to contract the new tn
         implicit none
@@ -520,10 +447,10 @@ contains
     end subroutine
      
     subroutine spin_flip_to_target(spin,s1,TPSin)
-        !flip some spin in spin%s s.t. spin%s=s1, and calculate the new weight
+        !flip some spin in spin%s s.t. spin%s=spin1%s, and calculate the new weight
         implicit none
         type(spinconfig) :: spin
-        type(Tensor),intent(in) :: s1   !s1 should be a spin configuration
+        type(Tensor),intent(in) :: s1   !spin1 should be a spin configuration
         type(Tensor),optional :: TPSin(n,n)
         type(Tensor) :: TPS(n,n)        !TPS is Tin, or T_gen when calculating the generating function
         integer :: i1,j1,i0
@@ -538,7 +465,7 @@ contains
         else
             TPS=Tin
         endif
-       
+        
         if(.not.(allocated(spin%Tensor(1)%imp))) then
             allocate(spin%Tensor(1)%imp(n*n))
         endif
@@ -574,26 +501,15 @@ contains
 		do i1=1,2*l-1
 			call ist_imp(spin%Tensor(i1))
 		enddo
-		 
-		 
-		spin%spin_energy=0.0d0
-		spin%spin_energy_x=0.0d0	
-		spin%spin_energy_y=0.0d0
-		spin%spin_energy_x=0.0d0
-		spin%spin_energy_w=0.0d0
-		spin%spin_channel=1
-		if(allocated(spin%weight_gradient%Tt)) then
-			deallocate(spin%weight_gradient%Tt)
-			spin%weight_gradient%tn_stat=0
-		endif
-		 
     end subroutine
      
-    subroutine spin_wf_with_imp(spin)
+    subroutine spin_wf_with_imp(spin,factors,cache)
         !given a spin, its TN and some impurities, calculate the weight and insert the impurities.
         implicit none
         type(spinconfig) :: spin
-        integer :: i,j 
+        type(terminal_factors), optional, intent(inout) :: factors
+        type(trial_cache), optional, intent(inout) :: cache
+        integer :: i
         if((spin%spin_stat==0).or.(any(spin%Tensor%tn_stat==0))) then
             stop 'err at spin WF contract with impurity: spin or tensor not init' 
         endif
@@ -605,27 +521,14 @@ contains
         else 
             !if there are impurities
             do i=1,2*l-2	
-                call inh_imp(spin%Tensor(i),spin%Tensor(i+1)%imp,i)
-     
-                do j=1,size(spin%Tensor(i+1)%imp)
-         
-                    if(spin%Tensor(i+1)%imp(j)%imp_stat==0) then
-                        spin%Tensor(i+1)%num_imp=j-1
-                        exit
-                    endif
-        
-                    if(j==size(spin%Tensor(i+1)%imp)) then
-                        spin%Tensor(i+1)%num_imp=j
-                    endif
-         
-                enddo
+                call inh_imp(spin%Tensor(i),spin%Tensor(i+1)%imp,i,spin%Tensor(i+1)%num_imp,cache)
             enddo
          
          
             if(base==2) then
                 spin%spin_weight=contract_2x2(spin%Tensor(2*l-1),1).di.([1,1])
             else if(base==3) then
-                spin%spin_weight=contract_3x3(spin%Tensor(2*l-1),1).di.([1,1])
+                spin%spin_weight=contract_3x3(spin%Tensor(2*l-1),1,factors=factors,memo=cache).di.([1,1])
             endif
          
             !do i1=1,2*l-1

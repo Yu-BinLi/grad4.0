@@ -1,0 +1,5 @@
+*.f90 text eol=lf
+*.py text eol=lf
+*.mk text eol=lf
+makefile text eol=lf
+*.md text eol=lf
