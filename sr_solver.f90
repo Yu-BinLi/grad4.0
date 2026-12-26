@@ -468,7 +468,7 @@ contains
         call MPI_Comm_size(ctx%comm,nr,ierr)
         nb=ctx%nblock
         ng=int(ctx%ntotal)
-        w=min(256,nb)
+        w=min(27,nb)
         do while(w>1)
             if(mod(nb,w)==0.and.(nb/w)*ctx%nsite>=nr) exit
             w=w-1
